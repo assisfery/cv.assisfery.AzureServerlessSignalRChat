@@ -1,10 +1,123 @@
 ﻿@page
 @model IndexModel
 @{
-    ViewData["Title"] = "Home page";
+    ViewData["Title"] = "Chat";
 }
 
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
+<div class="text-center" id="app">
+
+    <h1 class="display-4">Azure Serverless Signal R Chat</h1>
+
+    <div v-html="status"></div>
+
+    <div class="bg-light border p-4 chat-box">
+
+        <div class="row" v-for="msg in messages">
+            <div class="col-6"></div>
+            <div class="col-6 alert alert-warning">
+                <span v-html="msg.user"></span>:
+                <span v-html="msg.message"></span>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="input-group my-4">
+        <input type="text" class="form-control" placeholder="Message..." v-model="message">
+        <button class="btn btn-primary" type="button" v-on:click="sendMessage">Send</button>
+    </div>
+
 </div>
+
+<script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/7.0.0/signalr.min.js"></script>
+<script>
+
+    // Get user id
+    const userId = prompt("Insert the user id: ", "user1");
+    const groupId = prompt("Insert the group id: ", "group1");
+
+    // Vue app
+    const app = Vue.createApp({
+
+        mounted() {
+            this.start();
+        },
+
+        data() {
+            return {
+                messages: [
+                    {
+                        user: "System",
+                        message: "Chat system"
+                    },
+                ],
+
+                message: null,
+
+                status: null,
+                connection: null,
+            };
+        },
+
+        methods: {
+
+            // Signal R
+            async start() {
+
+                const res = await fetch(`/api/negotiate?userId=${userId}&groupId=${groupId}`, { method: 'POST' });
+                const { url, accessToken } = await res.json();
+
+                // 2. Connect to SignalR hub
+                this.connection = new signalR.HubConnectionBuilder()
+                    .withUrl(url, { accessTokenFactory: () => accessToken })
+                    .withAutomaticReconnect()
+                    .configureLogging(signalR.LogLevel.Information)
+                    .build();
+
+                // 3. Listen for incoming messages
+                this.connection.on('newMessage', (payload) => {
+                    console.log('New message:', payload);
+
+                    this.messages.push({
+                        user: payload.User,
+                        message: payload.Message,
+                    });
+                });
+
+                this.connection.onreconnecting(() => {
+                    this.status = 'Connecting...';
+                });
+
+                this.connection.onreconnected(() => {
+                    this.status = 'Connected';
+                });
+
+                await this.connection.start();
+
+                this.status = 'Connected'; 
+            },
+
+            async sendMessage() {
+                await fetch('/api/send', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user: userId, message: this.message })
+                });
+
+                this.message = '';
+            },
+
+        },
+
+    });
+
+    app.mount('#app');
+
+</script>
+
+<style>
+    .chat-box{
+        height: 400px;
+    }
+</style>
